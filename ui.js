@@ -42,7 +42,10 @@ function esc(s) {
 // Real product image or empty string (the .ph placeholder shows behind it).
 function photo(p) {
   if (!p || !p.image_url) return "";
-  return p.image_url.indexOf("http") === 0 ? p.image_url : STORAGE_URL + p.image_url;
+  var v = String(p.image_url).trim();
+  if (/^https:\/\/[^\s"'<>`\\]+$/i.test(v)) return v;
+  if (/^[A-Za-z0-9][A-Za-z0-9\/_.-]*$/.test(v)) return STORAGE_URL + v;
+  return "";
 }
 
 async function rest(path) {

@@ -22,7 +22,13 @@
       var done = false;
       function finish(v) { if (!done) { done = true; resolve(v); } }
       var s = document.createElement("script");
-      s.src = "https://cdn.marmot-cloud.com/npm/hylid-bridge/2.10.0/index.js";
+      // Pinned to version 2.10.0. To switch on integrity checking (MP-2) put the sha384 of the live file in
+      // BRIDGE_SRI, for example "sha384-...". Empty = no check (the current behaviour). Do NOT fill it in
+      // before checking the file and the CDN CORS header, a wrong value stops the bridge (and payment).
+      var BRIDGE_URL = "https://cdn.marmot-cloud.com/npm/hylid-bridge/2.10.0/index.js";
+      var BRIDGE_SRI = "";
+      s.src = BRIDGE_URL;
+      if (BRIDGE_SRI) { s.integrity = BRIDGE_SRI; s.crossOrigin = "anonymous"; }
       s.onload = function () { finish(typeof my !== "undefined" && !!my); };
       s.onerror = function () { finish(false); };
       setTimeout(function () { finish(typeof my !== "undefined" && !!my); }, 8000);

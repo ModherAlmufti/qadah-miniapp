@@ -22,7 +22,13 @@
       var done = false;
       function finish(v) { if (!done) { done = true; resolve(v); } }
       var s = document.createElement("script");
-      s.src = "https://cdn.marmot-cloud.com/npm/hylid-bridge/2.10.0/index.js";
+      // Pinned to version 2.10.0. To switch on integrity checking (MP-2) put the sha384 of the live file in
+      // BRIDGE_SRI, for example "sha384-...". Empty = no check (the current behaviour). Do NOT fill it in
+      // before checking the file and the CDN CORS header, a wrong value stops the bridge (and payment).
+      var BRIDGE_URL = "https://cdn.marmot-cloud.com/npm/hylid-bridge/2.10.0/index.js";
+      var BRIDGE_SRI = "";
+      s.src = BRIDGE_URL;
+      if (BRIDGE_SRI) { s.integrity = BRIDGE_SRI; s.crossOrigin = "anonymous"; }
       s.onload = function () { finish(typeof my !== "undefined" && !!my); };
       s.onerror = function () { finish(false); };
       setTimeout(function () { finish(typeof my !== "undefined" && !!my); }, 8000);
@@ -100,25 +106,39 @@
     </div>
 
     <div class="form-section">التوصيل</div>
+    <p class="modal-error" id="deliveryLoadError">
+      تعذّر تحميل خيارات التوصيل.
+      <button type="button" id="retryDelivery" style="background:none;border:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer;padding:0 6px">إعادة المحاولة</button>
+    </p>
+    <div class="two">
+      <div class="field">
+        <label for="dGov">المحافظة *</label>
+        <select id="dGov"><option value="">جارٍ التحميل…</option></select>
+      </div>
+      <div class="field">
+        <label for="dArea">المنطقة *</label>
+        <select id="dArea"><option value="">اختر المنطقة</option></select>
+      </div>
+    </div>
     <div class="field">
-      <label for="dAddress">العنوان *</label>
-      <textarea id="dAddress"></textarea>
+      <label for="dLandmark">أقرب نقطة دالة *</label>
+      <input id="dLandmark" type="text" maxlength="120" placeholder="مثال: قرب مجمع المنصور مول">
+    </div>
+    <div class="field">
+      <label for="dAddress">تفاصيل العنوان (اختياري)</label>
+      <textarea id="dAddress" placeholder="الشارع، رقم الدار أو العمارة"></textarea>
     </div>
     <div class="two">
       <div class="field">
-        <label for="dDate">يوم التوصيل (اختياري)</label>
+        <label for="dDate">يوم التوصيل *</label>
         <input id="dDate" type="date">
       </div>
       <div class="field">
-        <label for="dSlot">الفترة (اختياري)</label>
-        <select id="dSlot">
-          <option value="">اختر</option>
-          <option value="صباحاً">صباحاً</option>
-          <option value="ظهراً">ظهراً</option>
-          <option value="مساءً">مساءً</option>
-        </select>
+        <label for="dSlot">الفترة *</label>
+        <select id="dSlot"><option value="">اختر اليوم أولاً</option></select>
       </div>
     </div>
+    <p id="sameDayHint" style="display:none;font-size:13px;color:var(--muted);margin:-4px 0 10px"></p>
     <div class="field">
       <label for="dNotes">ملاحظات التوصيل (اختياري)</label>
       <textarea id="dNotes"></textarea>
@@ -177,7 +197,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function qtyOf(id) {
@@ -191,18 +212,18 @@
     var total = unit * qty;
     return (
       '<div class="cart-line">' +
-        '<img class="line-img" src="' + imageUrl(p.image_url) + '" alt="' + name + '" ' +
+        '<img class="line-img" src="' + escapeHtml(imageUrl(p.image_url)) + '" alt="' + name + '" ' +
         "onerror=\"this.onerror=null;this.src=PLACEHOLDER_IMG;\">" +
         '<div class="line-body">' +
           '<div class="line-name">' + name + "</div>" +
           '<div class="line-unit">' + formatPrice(unit) + ' د.ع للحبة</div>' +
           '<div class="line-controls">' +
             '<div class="mini-stepper">' +
-              '<button type="button" data-action="dec" data-id="' + p.id + '" aria-label="إنقاص">‪−‬</button>' +
+              '<button type="button" data-action="dec" data-id="' + escapeHtml(p.id) + '" aria-label="إنقاص">‪−‬</button>' +
               '<span class="mq">' + qty + "</span>" +
-              '<button type="button" data-action="inc" data-id="' + p.id + '" aria-label="زيادة">+</button>' +
+              '<button type="button" data-action="inc" data-id="' + escapeHtml(p.id) + '" aria-label="زيادة">+</button>' +
             "</div>" +
-            '<button type="button" class="remove-btn" data-action="remove" data-id="' + p.id + '">حذف</button>' +
+            '<button type="button" class="remove-btn" data-action="remove" data-id="' + escapeHtml(p.id) + '">حذف</button>' +
           "</div>" +
         "</div>" +
         '<div class="line-total">' + formatPrice(total) + ' <span class="cur">د.ع</span></div>' +
@@ -377,10 +398,153 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Delivery options (same logic as the store checkout): governorate, area, landmark,
+  // day and slot come from the dashboard-managed public views. Baghdad time comes
+  // from the server, not the phone clock.
+  // ---------------------------------------------------------------------------
+  var DELIVERY = { govs: [], areas: [], slots: [], settings: null, loaded: false };
+
+  function restGet(path) {
+    return fetch(REST_URL + "/" + path, {
+      headers: { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY }
+    }).then(function (res) {
+      if (!res.ok) throw new Error(path + " " + res.status);
+      return res.json();
+    });
+  }
+  function fmtTime(t) { // "14:00:00" -> "2:00 م"
+    var h = parseInt(String(t).slice(0, 2), 10), m = String(t).slice(3, 5);
+    return (h % 12 || 12) + ":" + m + " " + (h >= 12 ? "م" : "ص");
+  }
+  function addDays(ymd, n) {
+    var d = new Date(ymd + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  function bagToday() { return (DELIVERY.settings && DELIVERY.settings.today) || todayStr(); }
+  function minDeliveryDate() {
+    var st = DELIVERY.settings;
+    if (st && st.same_day_open === false) return addDays(bagToday(), 1);
+    return bagToday();
+  }
+  function opt(value, text, disabled) {
+    var o = document.createElement("option");
+    o.value = value; o.textContent = text; o.disabled = !!disabled;
+    return o;
+  }
+
+  function loadDelivery() {
+    document.getElementById("deliveryLoadError").classList.remove("show");
+    return Promise.all([
+      restGet("delivery_governorates_public?select=*&order=sort_order.asc"),
+      restGet("delivery_areas_public?select=*&order=sort_order.asc"),
+      restGet("delivery_slots_public?select=*&order=sort_order.asc,start_time.asc"),
+      restGet("delivery_settings_public?select=*")
+    ]).then(function (r) {
+      DELIVERY.govs = r[0]; DELIVERY.areas = r[1]; DELIVERY.slots = r[2];
+      DELIVERY.settings = (r[3] && r[3][0]) || null;
+      DELIVERY.loaded = true;
+      renderGovs();
+      setupDate();
+    }).catch(function (e) {
+      console.error(e);
+      DELIVERY.loaded = false;
+      document.getElementById("deliveryLoadError").classList.add("show");
+    });
+  }
+
+  function renderGovs() {
+    var sel = document.getElementById("dGov");
+    var keep = sel.value;
+    sel.innerHTML = "";
+    DELIVERY.govs.forEach(function (g) {
+      sel.appendChild(opt(g.id, g.is_active ? g.name_ar : g.name_ar + " (قريباً)", !g.is_active));
+    });
+    var def = DELIVERY.govs.find(function (g) { return g.is_default && g.is_active; }) ||
+              DELIVERY.govs.find(function (g) { return g.is_active; });
+    var kept = keep && DELIVERY.govs.some(function (g) { return g.id === keep && g.is_active; });
+    sel.value = kept ? keep : (def ? def.id : "");
+    renderAreas();
+  }
+
+  function renderAreas() {
+    var sel = document.getElementById("dArea");
+    var prev = sel.value, gov = document.getElementById("dGov").value;
+    var list = DELIVERY.areas.filter(function (a) { return a.governorate_id === gov; });
+    sel.innerHTML = "";
+    sel.appendChild(opt("", list.length ? "اختر المنطقة" : "لا توجد مناطق متاحة حالياً"));
+    list.forEach(function (a) { sel.appendChild(opt(a.id, a.name_ar)); });
+    if (prev && list.some(function (a) { return a.id === prev; })) sel.value = prev;
+  }
+
+  function setupDate() {
+    var dateEl = document.getElementById("dDate");
+    var min = minDeliveryDate();
+    dateEl.min = min;
+    if (dateEl.value && dateEl.value < min) dateEl.value = "";
+    var st = DELIVERY.settings, hint = document.getElementById("sameDayHint");
+    if (st && st.same_day_open === false) {
+      hint.textContent = st.same_day_enabled === false
+        ? "التوصيل بنفس اليوم غير متاح حالياً، أقرب يوم للتوصيل هو غداً."
+        : "انتهى وقت استقبال طلبات اليوم (آخر موعد " + fmtTime(st.same_day_cutoff) + ")، أقرب يوم للتوصيل هو غداً.";
+      hint.style.display = "";
+    } else { hint.style.display = "none"; }
+    renderSlots();
+  }
+
+  function renderSlots() {
+    var sel = document.getElementById("dSlot");
+    var prev = sel.value, date = document.getElementById("dDate").value;
+    sel.innerHTML = "";
+    if (!date) { sel.appendChild(opt("", "اختر اليوم أولاً")); return; }
+    var isToday = date === bagToday();
+    var nowT = DELIVERY.settings && DELIVERY.settings.now_time;
+    var first = opt("", "اختر الفترة");
+    sel.appendChild(first);
+    var any = false;
+    DELIVERY.slots.forEach(function (sl) {
+      var passed = isToday && nowT && String(sl.end_time) <= String(nowT);
+      var label = sl.name_ar + " (" + fmtTime(sl.start_time) + " - " + fmtTime(sl.end_time) + ")" + (passed ? " · انتهت" : "");
+      sel.appendChild(opt(sl.id, label, passed));
+      if (!passed) any = true;
+    });
+    if (!DELIVERY.slots.length || !any) first.textContent = "لا توجد فترات متاحة لهذا اليوم";
+    if (prev && Array.prototype.some.call(sel.options, function (o) { return o.value === prev && !o.disabled; })) sel.value = prev;
+  }
+
+  // server error codes in Arabic (same set as the store)
+  var ORDER_ERRORS = {
+    product_unavailable: "أحد المنتجات لم يعد متاحاً. حدّث سلتك.",
+    slot_unavailable: "هذه الفترة لم تعد متاحة. اختر فترة أخرى.",
+    area_unavailable: "هذه المنطقة غير متاحة حالياً. اختر منطقة أخرى.",
+    same_day_unavailable: "التوصيل بنفس اليوم غير متاح حالياً. اختر يوماً آخر.",
+    same_day_cutoff_passed: "انتهى وقت طلبات اليوم. اختر يوم الغد أو بعده.",
+    slot_passed: "انتهت هذه الفترة لليوم. اختر فترة أخرى.",
+    missing_date: "الرجاء اختيار يوم التوصيل.",
+    missing_slot: "الرجاء اختيار فترة التوصيل.",
+    missing_area: "الرجاء اختيار المنطقة.",
+    missing_landmark: "الرجاء كتابة أقرب نقطة دالة.",
+    governorate_unavailable: "هذه المحافظة غير متاحة للتوصيل حالياً."
+  };
+
+  // full address text = governorate، area، details + landmark line (the server keeps it as sent)
+  function composeAddress() {
+    function sel(id) {
+      var el = document.getElementById(id);
+      return el.value ? el.options[el.selectedIndex].textContent.replace(/\s*\(قريباً\)$/, "") : "";
+    }
+    var line1 = [sel("dGov"), sel("dArea"), val("dAddress")].filter(Boolean).join("، ");
+    var lm = val("dLandmark");
+    return line1 + (lm ? "\nأقرب نقطة دالة: " + lm : "");
+  }
+
   function openModal() {
     prefillOwner();
     modalError.classList.remove("show");
     overlay.classList.add("open");
+    // refresh times and slots every time the form opens
+    loadDelivery();
   }
   function closeModal() {
     overlay.classList.remove("open");
@@ -400,17 +564,21 @@
     var customerPhone = val("cPhone");
     var recipientName = val("rName");
     var recipientPhone = val("rPhone");
-    var address = val("dAddress");
 
     if (!customerName || !customerPhone) { showError("الرجاء إدخال اسم صاحب الطلب ورقم هاتفه."); return; }
     if (!recipientName || !recipientPhone) { showError("الرجاء إدخال اسم المستلم ورقم هاتفه."); return; }
-    if (!address) { showError("الرجاء إدخال عنوان التوصيل."); return; }
+    if (!DELIVERY.loaded) { showError("خيارات التوصيل غير محمّلة. اضغط إعادة المحاولة أعلاه."); return; }
+    if (!val("dGov")) { showError("الرجاء اختيار المحافظة."); return; }
+    if (!val("dArea")) { showError("الرجاء اختيار المنطقة."); return; }
+    if (!val("dLandmark")) { showError("الرجاء كتابة أقرب نقطة دالة."); return; }
 
     var dDate = val("dDate");
-    if (dDate && dDate < todayStr()) {
-      showError("لا يمكن اختيار تاريخ توصيل في الماضي.");
+    if (!dDate) { showError("الرجاء اختيار يوم التوصيل."); return; }
+    if (dDate < minDeliveryDate()) {
+      showError("اليوم المختار غير متاح. اختر " + (minDeliveryDate() === bagToday() ? "اليوم أو بعده." : "الغد أو بعده."));
       return;
     }
+    if (!val("dSlot")) { showError("الرجاء اختيار فترة التوصيل."); return; }
 
     var payload = {
       channel: "superqi",
@@ -418,10 +586,13 @@
       customer: { name: customerName, phone: customerPhone, email: val("cEmail") || null },
       recipient: { name: recipientName, phone: recipientPhone },
       delivery: {
-        address: address,
-        date: dDate || null,
-        slot: val("dSlot") || null,
-        notes: val("dNotes") || null
+        address: composeAddress(),
+        notes: val("dNotes") || null,
+        date: dDate,
+        slot_id: val("dSlot") || null,
+        area_id: val("dArea") || null,
+        governorate_id: val("dGov") || null,
+        landmark: val("dLandmark") || null
       },
       gift_message: val("gift") || null,
       addons: []
@@ -455,10 +626,11 @@
       } else {
         var code = data && data.error;
         var msg =
-          code === "product_unavailable" ? "أحد المنتجات لم يعد متاحاً. حدّث سلتك." :
+          ORDER_ERRORS[code] ? ORDER_ERRORS[code] :
           (data && data.message) ? data.message :
           "تعذّر إنشاء الطلب. حاول مرة أخرى.";
         showError(msg);
+        if (ORDER_ERRORS[code] && code !== "product_unavailable") loadDelivery();   // settings changed, refresh the lists
       }
     } catch (err) {
       console.error(err);
@@ -489,6 +661,9 @@
     }
   });
 
+  document.getElementById("dGov").addEventListener("change", renderAreas);
+  document.getElementById("dDate").addEventListener("change", renderSlots);
+  document.getElementById("retryDelivery").addEventListener("click", loadDelivery);
   document.getElementById("cancelBtn").addEventListener("click", closeModal);
   confirmBtn.addEventListener("click", submitOrder);
   overlay.addEventListener("click", function (e) {

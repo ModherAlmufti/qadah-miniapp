@@ -23,9 +23,14 @@ const PLACEHOLDER_IMG =
 
 // Build a usable image URL from catalog_public.image_url.
 // After the migration image_url is a full URL, but stay tolerant of old relative paths.
+// The value comes from the database and editors or suppliers can change it, so only a https URL
+// or a plain storage path is accepted; anything else becomes the placeholder (MP-1).
 function imageUrl(value) {
   if (!value) return PLACEHOLDER_IMG;
-  return value.indexOf("http") === 0 ? value : STORAGE_URL + value;
+  var v = String(value).trim();
+  if (/^https:\/\/[^\s"'<>`\\]+$/i.test(v)) return v;
+  if (/^[A-Za-z0-9][A-Za-z0-9\/_.-]*$/.test(v)) return STORAGE_URL + v;
+  return PLACEHOLDER_IMG;
 }
 
 // Format an integer price with thousands separators (Iraqi dinar).
