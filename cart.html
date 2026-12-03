@@ -559,7 +559,22 @@
     return el ? el.value.trim() : "";
   }
 
+  // G5 / SUP-12: one id per checkout attempt. A retry of the same order reuses it.
+  var reqBody = null, reqId = null;
+  function newUuid() {
+    var b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    var h = Array.from(b, function (x) { return (x + 256).toString(16).slice(1); }).join("");
+    return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+  }
+  function requestIdFor(payload) {
+    var body = JSON.stringify(payload);
+    if (body !== reqBody) { reqBody = body; reqId = newUuid(); }
+    return reqId;
+  }
+
   async function submitOrder() {
+    if (confirmBtn.disabled) return;
     var customerName = val("cName");
     var customerPhone = val("cPhone");
     var recipientName = val("rName");
@@ -610,11 +625,12 @@
           Authorization: "Bearer " + SUPABASE_KEY,
           "content-type": "application/json"
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(Object.assign({ client_request_id: requestIdFor(payload) }, payload))
       });
       var data = await res.json();
 
       if (data && data.ok) {
+        reqBody = null; // the next order gets a new id
         if (window.QADAH_IN_SUPERQI === true && typeof SuperQi !== "undefined" && SuperQi.payOrder) {
           // Step 4: inside SuperQi the order is linked (step 3) and then paid.
           startPayment(data.order);
