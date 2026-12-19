@@ -22,11 +22,10 @@
       var done = false;
       function finish(v) { if (!done) { done = true; resolve(v); } }
       var s = document.createElement("script");
-      // Pinned to version 2.10.0. To switch on integrity checking (MP-2) put the sha384 of the live file in
-      // BRIDGE_SRI, for example "sha384-...". Empty = no check (the current behaviour). Do NOT fill it in
-      // before checking the file and the CDN CORS header, a wrong value stops the bridge (and payment).
-      var BRIDGE_URL = "https://cdn.marmot-cloud.com/npm/hylid-bridge/2.10.0/index.js";
-      var BRIDGE_SRI = "";
+      // MP-2: hylid-bridge 2.10.0 is served from our own domain (frozen version, a local copy is allowed by Qi, 12 Dec 2026).
+      // BRIDGE_SRI is the sha384 of that file. A wrong value stops the bridge (and payment), so change both together.
+      var BRIDGE_URL = "hylid-bridge-2.10.0.js";
+      var BRIDGE_SRI = "sha384-5EJcrKVhoX0lXdJL19iYv6TOZnEaunNLYTWSsJLQ5u8lzLsM9GV4l9w10YxLPAt3";
       s.src = BRIDGE_URL;
       if (BRIDGE_SRI) { s.integrity = BRIDGE_SRI; s.crossOrigin = "anonymous"; }
       s.onload = function () { finish(typeof my !== "undefined" && !!my); };
