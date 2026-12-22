@@ -381,6 +381,11 @@
     grid.innerHTML = Array.from({ length: 4 }).map(function () {
       return '<div class="gcard"><div class="gcard-media"></div><div class="gcard-body"><div class="gmeta">تحميل</div><div class="gname">تحميل اسم الهدية</div><div class="gprice">00000</div></div></div>';
     }).join("");
+    // All requests start together so none waits for the one before. Optional ones give null on failure.
+    var optional = function (path) { return rest(path).catch(function () { return null; }); };
+    var tagsReq = loadTags();
+    var colReq = optional("product_colors?select=id,name_ar,hex,sort_order&is_active=eq.true&order=sort_order.asc");
+    var catReq = optional("product_categories?select=name_ar,sort_order&is_active=eq.true&order=sort_order.asc");
     try {
       var cols = "select=id,code,name_ar,name_en,price,category,featured,image_url,occasion_ids,recipient_ids,badge";
       // Display order from the dashboard; falls back to the old order if the new columns are not there yet.
@@ -393,20 +398,18 @@
       return;
     }
     if (!S.all.length) { grid.classList.remove("skel"); grid.innerHTML = '<div class="gstate"><b>لا توجد هدايا حالياً</b>نجهّز تشكيلتنا، عد قريباً.</div>'; return; }
-    var t = await loadTags();
+    var t = await tagsReq;
     // Only show options that actually have products, so a tap never lands on an empty list.
     S.occasions = t.occasions.filter(function (o) { return S.all.some(function (p) { return (p.occasion_ids || []).indexOf(o.id) !== -1; }); });
     S.recipients = t.recipients.filter(function (r) { return S.all.some(function (p) { return (p.recipient_ids || []).indexOf(r.id) !== -1; }); });
-    try {
-      var cl = await rest("product_colors?select=id,name_ar,hex,sort_order&is_active=eq.true&order=sort_order.asc");
-      S.colors = cl.filter(function (c) { return S.all.some(function (p) { return (p.color_ids || []).indexOf(c.id) !== -1; }); });
-    } catch (e2) { S.colors = []; }
+    var cl = await colReq;
+    S.colors = cl ? cl.filter(function (c) { return S.all.some(function (p) { return (p.color_ids || []).indexOf(c.id) !== -1; }); }) : [];
     // Types are managed in the dashboard (product_categories): only visible types that have products.
     // If the table is not there yet, build them from the products themselves.
-    try {
-      var kk = await rest("product_categories?select=name_ar,sort_order&is_active=eq.true&order=sort_order.asc");
+    var kk = await catReq;
+    if (kk) {
       S.cats = kk.map(function (x) { return x.name_ar; }).filter(function (n) { return S.all.some(function (p) { return p.category === n; }); });
-    } catch (e3) {
+    } else {
       S.cats = S.all.map(function (p) { return p.category; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
     }
     var h = new URLSearchParams(location.hash.replace(/^#/, ""));

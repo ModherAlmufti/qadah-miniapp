@@ -175,21 +175,26 @@
   (async function load() {
     var id = getId();
     if (!id) { setState('لم تُحدد أي هدية. <a href="index.html">العودة للرئيسية</a>'); return; }
+    // All requests start together: the product shows without waiting for the related list.
+    var productReq = fetchCatalog("select=*&id=eq." + encodeURIComponent(id));
+    var tagsReq = loadTags();
+    var allReq = fetchCatalog("select=id,name_ar,price,image_url,featured,occasion_ids,recipient_ids")
+      .catch(function (e) { console.warn("related", e); return null; });
     var rows;
     try {
-      rows = await fetchCatalog("select=*&id=eq." + encodeURIComponent(id));
+      rows = await productReq;
     } catch (err) {
       console.error(err);
       setState('تعذّر تحميل الهدية. تحقق من الاتصال وحاول مرة أخرى. <a href="index.html">العودة للرئيسية</a>', true);
       return;
     }
     if (!rows.length) { setState('الهدية غير موجودة أو لم تعد متاحة. <a href="index.html">العودة للرئيسية</a>'); return; }
-    var tags = await loadTags();
+    var tags = await tagsReq;
     render(rows[0], tags);
-    try {
-      var all = await fetchCatalog("select=id,name_ar,price,image_url,featured,occasion_ids,recipient_ids");
-      renderRelated(rows[0], all, tags);
-    } catch (e) { console.warn("related", e); }
+    var all = await allReq;
+    if (all) {
+      try { renderRelated(rows[0], all, tags); } catch (e) { console.warn("related", e); }
+    }
   })();
 </script>
 </body>
