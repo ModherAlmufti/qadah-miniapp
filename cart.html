@@ -497,6 +497,11 @@
     var prev = sel.value, date = document.getElementById("dDate").value;
     sel.innerHTML = "";
     if (!date) { sel.appendChild(opt("", "اختر اليوم أولاً")); return; }
+    // بعض المتصفحات (خصوصاً على iPhone) تتجاهل min وتسمح باختيار يوم غير متاح
+    if (date < minDeliveryDate()) {
+      sel.appendChild(opt("", "اليوم المختار غير متاح. اختر " + (minDeliveryDate() === bagToday() ? "اليوم أو بعده." : "الغد أو بعده.")));
+      return;
+    }
     var isToday = date === bagToday();
     var nowT = DELIVERY.settings && DELIVERY.settings.now_time;
     var first = opt("", "اختر الفترة");
