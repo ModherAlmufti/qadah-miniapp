@@ -44,6 +44,9 @@
   .pay-actions { display: flex; flex-direction: column; gap: 10px; max-width: 280px; margin: 0 auto; }
   .pay-actions button { width: 100%; }
   .pay-help { margin-top: 22px; color: var(--muted); font-size: 13px; }
+  .hide-sender { display:flex; align-items:flex-start; gap:10px; margin:2px 0 4px; cursor:pointer; font-size:14px; }
+  .hide-sender input { width:20px; height:20px; flex:none; margin:2px 0 0; accent-color:var(--navy); }
+  .hide-note { margin:0 0 14px; padding-inline-start:30px; font-size:12px; opacity:.75; }
 </style>
 </head>
 <body>
@@ -91,6 +94,9 @@
         <input id="cEmail" type="email" autocomplete="email">
       </div>
     </div>
+
+    <label class="hide-sender" for="cHide"><input id="cHide" type="checkbox" /><span>لا تُظهروا اسمي ورقمي وبريدي للمورد</span></label>
+    <p class="hide-note">تبقى بياناتك لدى قدّاح فقط لمتابعة الطلب، ولا يُكتب اسمك على بطاقة الهدية.</p>
 
     <div class="form-section">بيانات المستلم</div>
     <div class="two">
@@ -616,6 +622,7 @@
       gift_message: val("gift") || null,
       addons: []
     };
+    if (document.getElementById("cHide").checked) payload.card = { anonymous: true };
 
     modalError.classList.remove("show");
     confirmBtn.disabled = true;
